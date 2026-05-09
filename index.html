@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>タイピング忍者</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a0f;
+    color: #fff;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    height: 100vh;
+    user-select: none;
+  }
+
+  /* 背景の星 */
+  #stars {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .star {
+    position: absolute;
+    background: #fff;
+    border-radius: 50%;
+    animation: twinkle 3s infinite alternate;
+  }
+  @keyframes twinkle {
+    from { opacity: 0.2; }
+    to   { opacity: 0.8; }
+  }
+
+  /* HUD */
+  #hud {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 28px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent);
+  }
+  #hud .label { font-size: 11px; color: #888; letter-spacing: 2px; text-transform: uppercase; }
+  #hud .value { font-size: 26px; font-weight: bold; color: #fff; }
+  #score-block { text-align: left; }
+  #lives-block  { text-align: center; }
+  #combo-block  { text-align: right; }
+  #lives-icons { font-size: 22px; letter-spacing: 4px; }
+  #combo-val {
+    font-size: 26px; font-weight: bold;
+    transition: color 0.2s;
+  }
+  #combo-val.hot { color: #ff6b35; text-shadow: 0 0 12px #ff6b35; }
+  #combo-val.fire{ color: #ff0044; text-shadow: 0 0 20px #ff0044; }
+
+  /* ゲームエリア */
+  #arena {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    z-index: 10;
+  }
+
+  /* 危険ライン */
+  #danger-line {
+    position: absolute;
+    left: 220px;
+    top: 60px; bottom: 80px;
+    width: 2px;
+    background: linear-gradient(to bottom, transparent, rgba(255,50,50,0.5) 20%, rgba(255,50,50,0.5) 80%, transparent);
+    z-index: 5;
+  }
+  #danger-line::after {
+    content: '斬';
+    position: absolute;
+    top: 50%;
+    left: -18px;
+    transform: translateY(-50%);
+    color: rgba(255,50,50,0.3);
+    font-size: 28px;
+    writing-mode: vertical-rl;
+    letter-spacing: 8px;
+  }
+
+  /* 忍者キャラ */
+  #ninja {
+    position: absolute;
+    left: 60px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 72px;
+    z-index: 20;
+    filter: drop-shadow(0 0 10px rgba(100,200,255,0.5));
+    transition: top 0.15s ease-out;
+  }
+  #ninja.slash {
+    animation: slashAnim 0.3s ease-out;
+  }
+  #ninja.hurt {
+    animation: hurtAnim 0.4s ease-out;
+  }
+  @keyframes slashAnim {
+    0%   { transform: translateY(-50%) rotate(0deg) scale(1); }
+    40%  { transform: translateY(-60%) rotate(-20deg) scale(1.2); }
+    100% { transform: translateY(-50%) rotate(0deg) scale(1); }
+  }
+  @keyframes hurtAnim {
+    0%   { filter: drop-shadow(0 0 10px rgba(255,0,0,0.9)); }
+    100% { filter: drop-shadow(0 0 10px rgba(100,200,255,0.5)); }
+  }
+
+  /* 敵ワード */
+  .enemy {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 15;
+    transition: left 0.05s linear;
+    cursor: default;
+  }
+  .enemy-icon { font-size: 28px; }
+  .enemy-word {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    white-space: nowrap;
+    color: #e0e0ff;
+    text-shadow: 0 0 8px rgba(150,150,255,0.5);
+    backdrop-filter: blur(4px);
+  }
+  .enemy-word .typed { color: #4af; text-shadow: 0 0 6px #4af; }
+  .enemy.targeted .enemy-word {
+    border-color: #4af;
+    box-shadow: 0 0 12px rgba(64,170,255,0.4);
+  }
+
+  /* 斬撃エフェクト */
+  .slash-fx {
+    position: absolute;
+    pointer-events: none;
+    z-index: 30;
+    animation: slashFade 0.5s ease-out forwards;
+    font-size: 36px;
+  }
+  @keyframes slashFade {
+    0%   { opacity: 1; transform: scale(0.5) rotate(-20deg); }
+    100% { opacity: 0; transform: scale(1.8) rotate(20deg); }
+  }
+
+  /* ミスエフェクト */
+  .miss-fx {
+    position: absolute;
+    pointer-events: none;
+    z-index: 30;
+    color: #ff4444;
+    font-size: 20px;
+    font-weight: bold;
+    animation: missFade 0.7s ease-out forwards;
+  }
+  @keyframes missFade {
+    0%   { opacity: 1; transform: translateY(0); }
+    100% { opacity: 0; transform: translateY(-40px); }
+  }
+
+  /* スコアポップ */
+  .score-pop {
+    position: absolute;
+    pointer-events: none;
+    z-index: 30;
+    font-weight: bold;
+    font-size: 20px;
+    color: #ffe44a;
+    text-shadow: 0 0 8px #ffe44a;
+    animation: scorePop 0.8s ease-out forwards;
+  }
+  @keyframes scorePop {
+    0%   { opacity: 1; transform: translateY(0) scale(1); }
+    100% { opacity: 0; transform: translateY(-60px) scale(1.4); }
+  }
+
+  /* 入力エリア */
+  #input-area {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    z-index: 100;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 18px 28px;
+    background: linear-gradient(to top, rgba(0,0,0,0.9), transparent);
+    gap: 12px;
+  }
+  #word-input {
+    background: rgba(255,255,255,0.06);
+    border: 2px solid rgba(255,255,255,0.2);
+    border-radius: 8px;
+    color: #fff;
+    font-family: 'Courier New', monospace;
+    font-size: 22px;
+    letter-spacing: 3px;
+    padding: 10px 20px;
+    width: 320px;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  #word-input:focus {
+    border-color: #4af;
+    box-shadow: 0 0 16px rgba(64,170,255,0.3);
+  }
+  #word-input.correct {
+    border-color: #4f4;
+    box-shadow: 0 0 16px rgba(64,255,64,0.4);
+  }
+  #word-input.wrong {
+    border-color: #f44;
+    box-shadow: 0 0 16px rgba(255,64,64,0.3);
+    animation: shake 0.25s;
+  }
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25%      { transform: translateX(-6px); }
+    75%      { transform: translateX(6px); }
+  }
+  #input-hint {
+    color: #666;
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+
+  /* スクリーン：開始・終了 */
+  .screen {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.85);
+    backdrop-filter: blur(8px);
+  }
+  .screen h1 {
+    font-size: 56px;
+    margin-bottom: 10px;
+    letter-spacing: 4px;
+  }
+  .screen .subtitle {
+    color: #888;
+    font-size: 16px;
+    margin-bottom: 40px;
+    letter-spacing: 2px;
+  }
+  .btn {
+    background: linear-gradient(135deg, #1a1a2e, #16213e);
+    border: 2px solid #4af;
+    border-radius: 10px;
+    color: #4af;
+    font-family: 'Courier New', monospace;
+    font-size: 18px;
+    letter-spacing: 3px;
+    padding: 14px 40px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .btn:hover {
+    background: #4af;
+    color: #000;
+    box-shadow: 0 0 20px rgba(64,170,255,0.5);
+    transform: translateY(-2px);
+  }
+  .screen .stats {
+    margin: 20px 0 36px;
+    text-align: center;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 24px;
+  }
+  .stat-box {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    padding: 16px 24px;
+  }
+  .stat-box .s-label { font-size: 11px; color: #888; letter-spacing: 2px; }
+  .stat-box .s-val   { font-size: 32px; font-weight: bold; color: #fff; margin-top: 4px; }
+
+  /* コンボバナー */
+  #combo-banner {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 150;
+    pointer-events: none;
+    font-size: 48px;
+    font-weight: bold;
+    color: #ff6b35;
+    text-shadow: 0 0 30px #ff6b35;
+    letter-spacing: 4px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  #combo-banner.show {
+    animation: comboBurst 0.8s ease-out forwards;
+  }
+  @keyframes comboBurst {
+    0%   { opacity: 1; transform: translate(-50%, -50%) scale(0.6); }
+    50%  { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.3); }
+  }
+
+  /* 難易度バー */
+  #level-bar {
+    position: fixed;
+    top: 70px; left: 28px;
+    z-index: 100;
+    font-size: 11px;
+    color: #555;
+    letter-spacing: 2px;
+  }
+  #level-fill-wrap {
+    width: 120px;
+    height: 4px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 2px;
+    margin-top: 4px;
+    overflow: hidden;
+  }
+  #level-fill {
+    height: 100%;
+    background: linear-gradient(to right, #4af, #f4a);
+    border-radius: 2px;
+    transition: width 0.5s;
+  }
+</style>
+</head>
+<body>
+
+<div id="stars"></div>
+
+<!-- 開始画面 -->
+<div class="screen" id="start-screen">
+  <h1>🥷 タイピング忍者</h1>
+  <p class="subtitle">TYPING NINJA — 敵を倒せ</p>
+  <div style="color:#aaa; font-size:14px; margin-bottom:36px; line-height:2; text-align:center;">
+    単語が流れてくる前にタイプして斬れ！<br>
+    <span style="color:#4af">コンボ</span>でスコア倍増・<span style="color:#f44">3ミス</span>でゲームオーバー
+  </div>
+  <button class="btn" id="start-btn">修行開始 ／ START</button>
+</div>
+
+<!-- ゲームオーバー画面 -->
+<div class="screen" id="over-screen" style="display:none">
+  <h1 style="color:#f44">GAME OVER</h1>
+  <p class="subtitle">お疲れ様でした</p>
+  <div class="stats">
+    <div class="stat-box"><div class="s-label">SCORE</div><div class="s-val" id="final-score">0</div></div>
+    <div class="stat-box"><div class="s-label">MAX COMBO</div><div class="s-val" id="final-combo">0</div></div>
+    <div class="stat-box"><div class="s-label">SLASHED</div><div class="s-val" id="final-killed">0</div></div>
+  </div>
+  <button class="btn" id="retry-btn">もう一度 ／ RETRY</button>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div id="score-block">
+    <div class="label">SCORE</div>
+    <div class="value" id="score-val">0</div>
+  </div>
+  <div id="lives-block">
+    <div class="label">LIVES</div>
+    <div id="lives-icons">🥷🥷🥷</div>
+  </div>
+  <div id="combo-block">
+    <div class="label">COMBO</div>
+    <div id="combo-val">x1</div>
+  </div>
+</div>
+
+<div id="level-bar">
+  LEVEL
+  <div id="level-fill-wrap"><div id="level-fill" style="width:5%"></div></div>
+</div>
+
+<!-- アリーナ -->
+<div id="arena">
+  <div id="danger-line"></div>
+  <div id="ninja">🥷</div>
+</div>
+
+<!-- コンボバナー -->
+<div id="combo-banner"></div>
+
+<!-- 入力 -->
+<div id="input-area">
+  <input id="word-input" type="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="ここに入力…" disabled>
+  <div id="input-hint">ENTER で斬る</div>
+</div>
+
+<script>
+// ─── 単語リスト（ローマ字） ───────────────────────────────
+const WORDS = {
+  easy: [
+    'FIRE','WIND','RAIN','SKY','SUN','MOON','STAR','FOG','ICE','SAND',
+    'CAT','DOG','RUN','JUMP','KICK','SPIN','DASH','HIDE','WAIT','LEAP',
+  ],
+  medium: [
+    'NINJA','SWORD','BLADE','ARROW','STORM','FLAME','GHOST','SHADOW','STEALTH',
+    'DRAGON','EAGLE','TIGER','COBRA','FALCON','VIPER','CRANE','LOTUS','TEMPLE',
+    'SCROLL','KUNAI','SHURIKEN','SENSEI','DOJO',
+  ],
+  hard: [
+    'THUNDERBOLT','WHIRLWIND','ASSASSIN','HURRICANE','LIGHTNING','INVISIBLE',
+    'KATANA','FORBIDDEN','VANISHING','EXPLOSIVE','VENOMSTRIKE','DARKFLAME',
+    'SHADOWSTEP','BLADESTORM','FIREDRAGON','NIGHTCRAWL',
+  ],
+};
+
+// ─── 状態 ─────────────────────────────────────────────────
+let score = 0, lives = 3, combo = 0, maxCombo = 0, killed = 0;
+let enemies = [], nextId = 0, gameRunning = false;
+let spawnTimer = null, moveTimer = null;
+let level = 1, levelProgress = 0;
+let targetEnemy = null;
+
+// ─── DOM ──────────────────────────────────────────────────
+const arena       = document.getElementById('arena');
+const ninja       = document.getElementById('ninja');
+const scoreEl     = document.getElementById('score-val');
+const livesEl     = document.getElementById('lives-icons');
+const comboEl     = document.getElementById('combo-val');
+const input       = document.getElementById('word-input');
+const startScreen = document.getElementById('start-screen');
+const overScreen  = document.getElementById('over-screen');
+const comboBanner = document.getElementById('combo-banner');
+const levelFill   = document.getElementById('level-fill');
+
+// ─── 星を生成 ──────────────────────────────────────────────
+(function makeStars() {
+  const c = document.getElementById('stars');
+  for (let i = 0; i < 80; i++) {
+    const s = document.createElement('div');
+    s.className = 'star';
+    const sz = Math.random() * 2 + 0.5;
+    s.style.cssText = `
+      width:${sz}px; height:${sz}px;
+      top:${Math.random()*100}%;
+      left:${Math.random()*100}%;
+      animation-delay:${Math.random()*3}s;
+      animation-duration:${2+Math.random()*3}s;
+    `;
+    c.appendChild(s);
+  }
+})();
+
+// ─── ゲーム開始 ────────────────────────────────────────────
+function startGame() {
+  score = 0; lives = 3; combo = 0; maxCombo = 0; killed = 0;
+  level = 1; levelProgress = 0;
+  enemies.forEach(e => e.el.remove());
+  enemies = []; targetEnemy = null;
+  updateHUD();
+  scoreEl.textContent = '0';
+  levelFill.style.width = '5%';
+  input.value = '';
+  input.disabled = false;
+  input.focus();
+  gameRunning = true;
+
+  startScreen.style.display = 'none';
+  overScreen.style.display  = 'none';
+
+  scheduleSpawn();
+  moveTimer = setInterval(moveEnemies, 50);
+}
+
+// ─── スポーン ─────────────────────────────────────────────
+function spawnDelay() {
+  // level が上がるほど早くスポーン（最短0.8秒）
+  return Math.max(800, 2800 - level * 180);
+}
+
+function scheduleSpawn() {
+  if (!gameRunning) return;
+  spawnTimer = setTimeout(() => {
+    spawnEnemy();
+    scheduleSpawn();
+  }, spawnDelay() + Math.random() * 600);
+}
+
+function pickWord() {
+  if (level <= 3) return pick(WORDS.easy);
+  if (level <= 7) return Math.random() < 0.4 ? pick(WORDS.medium) : pick(WORDS.easy);
+  if (level <= 12) return Math.random() < 0.6 ? pick(WORDS.medium) : pick(WORDS.hard);
+  return Math.random() < 0.5 ? pick(WORDS.hard) : pick(WORDS.medium);
+}
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function enemySpeed() {
+  // px/tick（tick=50ms）。level が上がるほど速い
+  return 1.2 + level * 0.25;
+}
+
+function spawnEnemy() {
+  const word = pickWord();
+  const id   = nextId++;
+  const el   = document.createElement('div');
+  el.className = 'enemy';
+  el.innerHTML = `<span class="enemy-icon">${pick(['🗡️','⚔️','🔪','🌀','💨'])}</span><span class="enemy-word" id="ew-${id}">${word}</span>`;
+
+  const arenaH   = window.innerHeight;
+  const topMin   = 80, topMax = arenaH - 120;
+  const top      = topMin + Math.random() * (topMax - topMin);
+  const startX   = window.innerWidth + 20;
+
+  el.style.cssText = `top:${top}px; left:${startX}px;`;
+  arena.appendChild(el);
+
+  const enemy = { id, word, typed: '', el, top, x: startX, speed: enemySpeed() };
+  enemies.push(enemy);
+  autoTarget();
+}
+
+// ─── 自動ターゲット（一番左の敵） ─────────────────────────
+function autoTarget() {
+  if (!gameRunning) return;
+  const alive = enemies.filter(e => e.x > 230);
+  if (!alive.length) { targetEnemy = null; return; }
+  const nearest = alive.reduce((a, b) => a.x < b.x ? a : b);
+  if (targetEnemy?.id !== nearest.id) {
+    if (targetEnemy) targetEnemy.el.classList.remove('targeted');
+    targetEnemy = nearest;
+    targetEnemy.el.classList.add('targeted');
+    // 忍者をターゲットの高さへ
+    ninja.style.top = targetEnemy.top + 'px';
+  }
+}
+
+// ─── 移動ループ ────────────────────────────────────────────
+function moveEnemies() {
+  if (!gameRunning) return;
+  for (const e of enemies) {
+    e.x -= e.speed;
+    e.el.style.left = e.x + 'px';
+  }
+
+  // 危険ラインを越えた敵を処理
+  const escaped = enemies.filter(e => e.x < 230);
+  for (const e of escaped) {
+    hitMiss(e);
+  }
+  enemies = enemies.filter(e => e.x >= 230);
+
+  autoTarget();
+}
+
+// ─── 入力処理 ─────────────────────────────────────────────
+input.addEventListener('input', () => {
+  if (!gameRunning || !targetEnemy) return;
+  const val = input.value.toUpperCase();
+
+  // リアルタイムハイライト
+  highlightTyped(targetEnemy, val);
+
+  // 間違いチェック
+  if (!targetEnemy.word.startsWith(val)) {
+    input.classList.add('wrong');
+    setTimeout(() => input.classList.remove('wrong'), 300);
+    // 入力をリセット
+    input.value = '';
+    highlightTyped(targetEnemy, '');
+    return;
+  }
+
+  // 完全一致 → 撃破
+  if (val === targetEnemy.word) {
+    slashEnemy(targetEnemy);
+    input.value = '';
+  }
+});
+
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    input.value = '';
+    if (targetEnemy) highlightTyped(targetEnemy, '');
+  }
+});
+
+function highlightTyped(enemy, val) {
+  const word = enemy.word;
+  const wordEl = document.getElementById('ew-' + enemy.id);
+  if (!wordEl) return;
+  const matched = word.slice(0, val.length);
+  const rest    = word.slice(val.length);
+  wordEl.innerHTML = matched
+    ? `<span class="typed">${matched}</span>${rest}`
+    : word;
+}
+
+// ─── 撃破 ──────────────────────────────────────────────────
+function slashEnemy(enemy) {
+  // 忍者アニメ
+  ninja.classList.remove('slash');
+  void ninja.offsetWidth;
+  ninja.classList.add('slash');
+
+  // エフェクト
+  spawnFX('slash-fx', enemy.x, enemy.top, '✨');
+  spawnFX('slash-fx', enemy.x + 20, enemy.top - 10, '💥');
+
+  // スコア
+  combo++;
+  if (combo > maxCombo) maxCombo = combo;
+  killed++;
+  const gained = 10 * combo;
+  score += gained;
+  levelProgress += 1;
+
+  spawnScorePop(enemy.x, enemy.top, `+${gained}`, combo >= 3 ? '#ff6b35' : '#ffe44a');
+
+  enemy.el.remove();
+  enemies = enemies.filter(e => e.id !== enemy.id);
+
+  // コンボバナー
+  if (combo === 3)  showComboBanner('3 COMBO! 🔥');
+  if (combo === 5)  showComboBanner('5 COMBO!! ⚡');
+  if (combo === 10) showComboBanner('10 COMBO!!! 💀');
+
+  // レベルアップ
+  if (levelProgress >= level * 5 + 3) {
+    levelProgress = 0;
+    level = Math.min(level + 1, 15);
+    levelFill.style.width = Math.min((level / 15) * 100, 100) + '%';
+    showComboBanner(`LEVEL ${level} 🥷`);
+  }
+
+  updateHUD();
+  input.classList.add('correct');
+  setTimeout(() => input.classList.remove('correct'), 200);
+}
+
+// ─── ミス ──────────────────────────────────────────────────
+function hitMiss(enemy) {
+  ninja.classList.remove('hurt');
+  void ninja.offsetWidth;
+  ninja.classList.add('hurt');
+
+  spawnFX('miss-fx', 240, enemy.top, '💔 MISS!');
+
+  lives--;
+  combo = 0;
+  enemy.el.remove();
+  updateHUD();
+
+  if (lives <= 0) {
+    gameOver();
+  }
+}
+
+// ─── ゲームオーバー ────────────────────────────────────────
+function gameOver() {
+  gameRunning = false;
+  clearTimeout(spawnTimer);
+  clearInterval(moveTimer);
+  enemies.forEach(e => e.el.remove());
+  enemies = [];
+  input.disabled = true;
+
+  document.getElementById('final-score').textContent = score;
+  document.getElementById('final-combo').textContent = maxCombo;
+  document.getElementById('final-killed').textContent = killed;
+
+  overScreen.style.display = 'flex';
+}
+
+// ─── HUD更新 ───────────────────────────────────────────────
+function updateHUD() {
+  scoreEl.textContent = score.toLocaleString();
+  livesEl.textContent = '🥷'.repeat(Math.max(lives, 0)) + '💀'.repeat(Math.max(3 - lives, 0));
+  comboEl.textContent = `x${combo}`;
+  comboEl.className = combo >= 10 ? 'fire' : combo >= 5 ? 'hot' : '';
+}
+
+// ─── ヘルパー ──────────────────────────────────────────────
+function spawnFX(cls, x, y, text) {
+  const el = document.createElement('div');
+  el.className = cls;
+  el.textContent = text;
+  el.style.cssText = `left:${x}px; top:${y}px;`;
+  arena.appendChild(el);
+  el.addEventListener('animationend', () => el.remove());
+}
+
+function spawnScorePop(x, y, text, color) {
+  const el = document.createElement('div');
+  el.className = 'score-pop';
+  el.textContent = text;
+  el.style.cssText = `left:${x + 40}px; top:${y - 10}px; color:${color}; text-shadow:0 0 8px ${color};`;
+  arena.appendChild(el);
+  el.addEventListener('animationend', () => el.remove());
+}
+
+function showComboBanner(text) {
+  comboBanner.textContent = text;
+  comboBanner.classList.remove('show');
+  void comboBanner.offsetWidth;
+  comboBanner.classList.add('show');
+}
+
+// ─── ボタン ────────────────────────────────────────────────
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('retry-btn').addEventListener('click', startGame);
+</script>
+</body>
+</html>
